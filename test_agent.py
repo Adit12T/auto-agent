@@ -164,3 +164,49 @@ def test_fetch_url_stops_at_the_size_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(requests, "get", lambda *a, **k: Resp())
     out = Toolbox(tmp_path).fetch_url("https://example.com/huge")
     assert len(out) == tools.MAX_FETCH_BYTES
+
+
+# ---------- web_search backends (no network) ----------
+class JsonResp:
+    def __init__(self, data):
+        self._data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._data
+
+
+def test_web_search_uses_own_searxng(tmp_path, monkeypatch):
+    seen = []
+
+    def get(url, params=None, timeout=None, headers=None):
+        seen.append((url, params))
+        return JsonResp({"results": [{"title": "Moon", "url": "https://example.org/m", "content": "384,400 km"},
+                                     {"title": "no url"}]})
+
+    monkeypatch.setattr(requests, "get", get)
+    monkeypatch.setenv("AGENT_SEARXNG_URL", "http://127.0.0.1:8888/")
+    monkeypatch.delenv("AGENT_WEB_BACKEND", raising=False)
+    out = Toolbox(tmp_path).call("web_search", {"query": "moon"})
+    assert "[1] Moon\nhttps://example.org/m\n384,400 km" in out and "[2]" not in out
+    assert seen[0] == ("http://127.0.0.1:8888/search", {"q": "moon", "format": "json"})
+
+
+def test_web_search_brave_key_goes_in_a_header(tmp_path, monkeypatch):
+    seen = []
+
+    def get(url, params=None, timeout=None, headers=None):
+        seen.append((url, headers))
+        return JsonResp({"web": {"results": [{"title": "Moon", "url": "https://example.org/m", "description": "far"}]}})
+
+    monkeypatch.setattr(requests, "get", get)
+    out = tools.search_web("moon", 3, env={"AGENT_WEB_BACKEND": "brave", "BRAVE_SEARCH_API_KEY": "k-1"})
+    assert out[0]["text"] == "far" and seen[0][1]["X-Subscription-Token"] == "k-1"
+
+
+def test_web_search_without_configuration_is_an_error_for_the_model(tmp_path, monkeypatch):
+    monkeypatch.delenv("AGENT_SEARXNG_URL", raising=False)
+    monkeypatch.delenv("AGENT_WEB_BACKEND", raising=False)
+    assert Toolbox(tmp_path).call("web_search", {"query": "q"}).startswith("ERROR: RuntimeError: web search is not configured")

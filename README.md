@@ -16,7 +16,7 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 | Tool          | Function                                             |
 |---------------|------------------------------------------------------|
 | `update_plan` | Saves or changes the step plan                       |
-| `web_search`  | Searches the web (DuckDuckGo, no API key)            |
+| `web_search`  | Searches the web through your own SearXNG or the official Brave Search API |
 | `search_docs` | Searches your own files through local-rag (only if the server answers) |
 | `fetch_url`   | Gets the text of a web page                          |
 | `list_dir`    | Lists files in the workspace                         |
@@ -72,6 +72,24 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 | `--auto`       | off                      | Run shell commands without a prompt   |
 | `--quiet`      | off                      | Show the final answer only            |
 
+## Web search
+
+`web_search` uses one of two backends. Neither needs an extra package.
+
+1. **Your own SearXNG (default).** Run it on your machine, for example `docker run -p 8888:8080 searxng/searxng`.
+   In its `settings.yml`, set `search.formats: [html, json]`. Then set:
+   ```
+   export AGENT_SEARXNG_URL=http://127.0.0.1:8888
+   ```
+2. **Brave Search API (official, paid after the monthly credits).** Set:
+   ```
+   export AGENT_WEB_BACKEND=brave
+   export BRAVE_SEARCH_API_KEY=<your key>
+   ```
+   Keep the key in your environment. Do not write it in a file in this repository.
+
+If neither is set, `web_search` returns an error to the model and the agent continues without it.
+
 ## Search your own files (local-rag)
 
 The `search_docs` tool sends your question to a running local-rag server (`GET /api/search`). It does not change your files.
@@ -125,8 +143,8 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 18 tests cover the agent loop, the workspace path limits, local-rag search (token, abstain, result limits),
-and the `fetch_url` limits (non-public targets, redirects, size). CI runs them on each push.
+The 21 tests cover the agent loop, the workspace path limits, local-rag search (token, abstain, result limits),
+the `fetch_url` limits (non-public targets, redirects, size), and both web search backends. CI runs them on each push.
 
 ## Layout
 
@@ -134,7 +152,7 @@ and the `fetch_url` limits (non-public targets, redirects, size). CI runs them o
 agent.py              agent loop, Ollama client, CLI
 tools.py              tools, workspace path check, fetch_url limits, local-rag client
 test_agent.py         offline tests (scripted model, no network)
-requirements.txt      runtime packages (ddgs only for web_search)
+requirements.txt      runtime package (requests)
 requirements-dev.txt  test packages
 ```
 
