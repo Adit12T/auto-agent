@@ -1,0 +1,2 @@
+requests>=2.31
+ddgs>=9.0          # web_search only; the agent runs without it
