@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import ipaddress
 import json
+import os
 import re
 import socket
 import subprocess
@@ -84,15 +85,11 @@ class Toolbox:
         return self.rag.search(query, max(1, min(int(k), 8)))
 
     def web_search(self, query: str, max_results: int = 5) -> str:
-        try:
-            from ddgs import DDGS
-        except ImportError:
-            return "ERROR: web search unavailable. Run: pip install ddgs"
-        results = DDGS().text(query, max_results=int(max_results))
+        results = search_web(query, max(1, min(int(max_results), 10)))
         if not results:
             return "No results."
         return "\n\n".join(
-            f"[{i+1}] {r.get('title')}\n{r.get('href')}\n{r.get('body')}" for i, r in enumerate(results)
+            f"[{i+1}] {r['title']}\n{r['url']}\n{r['text']}" for i, r in enumerate(results)
         )
 
     def fetch_url(self, url: str) -> str:
@@ -132,6 +129,33 @@ class Toolbox:
     def finish(self, answer: str) -> str:
         self.finished = answer
         return "DONE"
+
+
+BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
+
+
+def search_web(query: str, n: int, env: dict | None = None) -> list[dict]:
+    """Your own SearXNG (AGENT_SEARXNG_URL, default) or the official Brave Search API
+    (AGENT_WEB_BACKEND=brave with BRAVE_SEARCH_API_KEY). Both use plain HTTP; no scraping package."""
+    env = os.environ if env is None else env
+    if env.get("AGENT_WEB_BACKEND", "searxng").lower() == "brave":
+        key = env.get("BRAVE_SEARCH_API_KEY", "")
+        if not key:
+            raise RuntimeError("AGENT_WEB_BACKEND=brave needs BRAVE_SEARCH_API_KEY")
+        r = requests.get(BRAVE_URL, params={"q": query, "count": n}, timeout=15,
+                         headers={"X-Subscription-Token": key, "Accept": "application/json"})
+        r.raise_for_status()
+        items = (r.json().get("web") or {}).get("results", [])
+        return [{"title": x.get("title", ""), "url": x["url"], "text": x.get("description", "")}
+                for x in items[:n] if x.get("url")]
+    base = env.get("AGENT_SEARXNG_URL", "")
+    if not base:
+        raise RuntimeError("web search is not configured: set AGENT_SEARXNG_URL to your SearXNG instance "
+                           "(or AGENT_WEB_BACKEND=brave with BRAVE_SEARCH_API_KEY)")
+    r = requests.get(base.rstrip("/") + "/search", params={"q": query, "format": "json"}, timeout=15)
+    r.raise_for_status()
+    return [{"title": x.get("title", ""), "url": x["url"], "text": x.get("content", "")}
+            for x in r.json().get("results", [])[:n] if x.get("url")]
 
 
 def check_public_url(url: str) -> None:
