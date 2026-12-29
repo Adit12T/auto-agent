@@ -45,10 +45,12 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 ## Install
 
 1. Install Ollama from https://ollama.com.
-2. Install Docker, for the shell commands. Without Docker the agent works, but `run_shell` returns an error.
-   ```
-   docker pull python:3.12-slim
-   ```
+2. Install Docker, for the shell commands, and start it.
+   - Windows: `winget install Docker.DockerDesktop`, then restart the computer if it asks you to.
+   - macOS and Linux: see https://docs.docker.com/get-started/get-docker/
+
+   The agent downloads its container image (`python:3.12-slim`) on the first run. If Docker is missing or does not run,
+   the agent tells you at the start and works without shell commands.
 3. Pull a model that supports tool calling:
    ```
    ollama pull qwen2.5:7b
@@ -154,7 +156,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 30 tests cover the agent loop, the shell sandbox, the workspace path limits, local-rag search (token, abstain, result limits),
+The 33 tests cover the agent loop, the shell sandbox, the workspace path limits, local-rag search (token, abstain, result limits),
 the `fetch_url` limits (non-public targets, redirects, size), and both web search backends. CI runs them on each push.
 The sandbox tests that start a real container are skipped if Docker is not available. In CI a skipped test fails the job.
 
