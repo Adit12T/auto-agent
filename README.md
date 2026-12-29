@@ -22,14 +22,18 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 | `list_dir`    | Lists files in the workspace                         |
 | `read_file`   | Reads a file in the workspace                        |
 | `write_file`  | Writes a file in the workspace                       |
-| `run_shell`   | Runs a shell command in the workspace                |
+| `run_shell`   | Runs a shell command in a locked container           |
 | `finish`      | Gives the final answer and stops the loop            |
 
 ## Safety
 
 - File tools can only access the `workspace/` folder. The agent cannot read or write files outside it.
-- The agent asks you before each shell command. Type `y` to allow it.
-- `--auto` removes this check. Use `--auto` only in a container or a VM.
+- Shell commands run in a Docker container. The container has no network and sees only the workspace. It is not root,
+  has no Linux capabilities, a read-only system, and limits on memory (1 GB), CPU, processes and time (2 minutes).
+- The agent asks you before each shell command and tells you where it runs. Type `y` to allow it.
+- `--auto` removes the question. Do not use it together with `--shell host`.
+- A command can change or delete files in the workspace. Do not keep the only copy of a file there.
+- A container is not a virtual machine: it shares the kernel with your machine. Keep Docker up to date.
 - The loop stops after `--max-steps` (default 30).
 - `fetch_url` gets only `http://` and `https://` URLs on public addresses. It refuses localhost, private
   networks and cloud metadata addresses, and it checks each redirect again. A web page can contain a
@@ -41,11 +45,15 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 ## Install
 
 1. Install Ollama from https://ollama.com.
-2. Pull a model that supports tool calling:
+2. Install Docker, for the shell commands. Without Docker the agent works, but `run_shell` returns an error.
+   ```
+   docker pull python:3.12-slim
+   ```
+3. Pull a model that supports tool calling:
    ```
    ollama pull qwen2.5:7b
    ```
-3. Install the Python packages:
+4. Install the Python packages:
    ```
    pip install -r requirements.txt
    ```
@@ -70,6 +78,9 @@ goal -> update_plan -> [ call tool -> read result -> decide ] x N -> finish
 | `--num-ctx`    | `16384`                  | Model context size in tokens          |
 | `--rag-url`    | `http://127.0.0.1:8000`  | local-rag URL (or env `RAG_URL`); `""` disables it |
 | `--auto`       | off                      | Run shell commands without a prompt   |
+| `--shell`      | `docker`                 | `docker`, `host` (on your machine) or `off` |
+| `--shell-image` | `python:3.12-slim`      | Image for shell commands. Use your own image to add tools |
+| `--shell-network` | off                   | Gives the container network access (for example for `pip install`) |
 | `--quiet`      | off                      | Show the final answer only            |
 
 ## Web search
@@ -143,14 +154,17 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The 21 tests cover the agent loop, the workspace path limits, local-rag search (token, abstain, result limits),
+The 30 tests cover the agent loop, the shell sandbox, the workspace path limits, local-rag search (token, abstain, result limits),
 the `fetch_url` limits (non-public targets, redirects, size), and both web search backends. CI runs them on each push.
+The sandbox tests that start a real container are skipped if Docker is not available. In CI a skipped test fails the job.
 
 ## Layout
 
 ```
 agent.py              agent loop, Ollama client, CLI
 tools.py              tools, workspace path check, fetch_url limits, local-rag client
+sandbox.py            where shell commands run: container, this machine, or off
+test_sandbox.py       sandbox tests, with a real container if Docker is available
 test_agent.py         offline tests (scripted model, no network)
 requirements.txt      runtime package (requests)
 requirements-dev.txt  test packages

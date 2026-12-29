@@ -15,6 +15,7 @@ from pathlib import Path
 
 import requests
 
+from sandbox import DEFAULT_IMAGE, MODES, Shell
 from tools import Toolbox, parse_args
 
 SYSTEM_PROMPT = """You are an autonomous agent. You complete the user's goal by yourself, step by step, using tools.
@@ -147,8 +148,15 @@ def main() -> None:
     ap.add_argument("--rag-url", default=os.getenv("RAG_URL", "http://127.0.0.1:8000"),
                     help="local-rag server URL; empty string disables search_docs")
     ap.add_argument("--auto", action="store_true", help="Run shell commands without asking")
+    ap.add_argument("--shell", choices=MODES, default="docker",
+                    help="Where shell commands run: a locked container (default), this machine, or not at all")
+    ap.add_argument("--shell-image", default=DEFAULT_IMAGE, help="Container image for shell commands")
+    ap.add_argument("--shell-network", action="store_true", help="Give the container network access")
     ap.add_argument("--quiet", action="store_true")
     a = ap.parse_args()
+
+    if a.auto and a.shell == "host":
+        print("[warn] --auto with --shell host: the model runs commands on this machine and nobody checks them.")
 
     goal = a.goal or input("Goal: ").strip()
     if not goal:
@@ -157,6 +165,7 @@ def main() -> None:
     agent = Agent(
         OllamaClient(a.model, a.host, num_ctx=a.num_ctx),
         Toolbox(Path(a.workspace), confirm_shell=not a.auto,
+                shell=Shell(Path(a.workspace).resolve(), a.shell, a.shell_image, a.shell_network),
                 rag_url=a.rag_url or None, rag_token=os.getenv("RAG_AUTH_TOKEN")),
         max_steps=a.max_steps, verbose=not a.quiet,
     )
