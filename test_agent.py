@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from agent import Agent, extract_text_tool_calls
+from sandbox import Shell
 from tools import Toolbox
 
 
@@ -28,7 +29,7 @@ def test_full_loop(tmp_path: Path):
         {"content": "", "tool_calls": [tc("read_file", path="../etc/passwd")]},  # must be blocked
         {"content": "", "tool_calls": [tc("finish", answer="Result is 42")]},
     ])
-    tb = Toolbox(tmp_path, confirm_shell=False)
+    tb = Toolbox(tmp_path, confirm_shell=False, shell=Shell(tmp_path, "host"))
     out = Agent(llm, tb, verbose=False).run("compute 6*7")
     assert out == "Result is 42"
     assert (tmp_path / "hi.py").exists()

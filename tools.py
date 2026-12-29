@@ -7,13 +7,14 @@ import json
 import os
 import re
 import socket
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin, urlsplit
 
 import requests
+
+from sandbox import Shell
 
 MAX_OUTPUT = 6000  # chars returned to the model per tool call
 MAX_FETCH_BYTES = 2_000_000  # stop downloading a page after this many bytes
@@ -27,12 +28,12 @@ def _clip(text: str, limit: int = MAX_OUTPUT) -> str:
 
 
 class Toolbox:
-    def __init__(self, workspace: Path, confirm_shell: bool = True, shell_timeout: int = 120,
-                 rag_url: str | None = None, rag_token: str | None = None):
+    def __init__(self, workspace: Path, confirm_shell: bool = True,
+                 rag_url: str | None = None, rag_token: str | None = None, shell: Shell | None = None):
         self.workspace = workspace.resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
         self.confirm_shell = confirm_shell
-        self.shell_timeout = shell_timeout
+        self.shell = shell or Shell(self.workspace)
         self.finished: str | None = None
         self.plan: list[str] = []
         self._registry: dict[str, Callable[..., str]] = {
@@ -116,15 +117,11 @@ class Toolbox:
         return f"Wrote {len(content)} chars to {p.relative_to(self.workspace)}"
 
     def run_shell(self, command: str) -> str:
-        if self.confirm_shell:
-            ans = input(f"\n[agent wants to run] {command}\nAllow? [y/N] ").strip().lower()
+        if self.confirm_shell and self.shell.mode != "off":
+            ans = input(f"\n[agent wants to run {self.shell.where}] {command!r}\nAllow? [y/N] ").strip().lower()
             if ans != "y":
                 return "DENIED by user. Try another approach."
-        proc = subprocess.run(
-            command, shell=True, cwd=self.workspace, capture_output=True,
-            text=True, timeout=self.shell_timeout, check=False,
-        )
-        return f"exit={proc.returncode}\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+        return self.shell.run(command)
 
     def finish(self, answer: str) -> str:
         self.finished = answer
@@ -263,7 +260,7 @@ TOOL_SCHEMAS = [
         {"path": {"type": "string"}}, ["path"]),
     _fn("write_file", "Create or overwrite a text file in the workspace.",
         {"path": {"type": "string"}, "content": {"type": "string"}}, ["path", "content"]),
-    _fn("run_shell", "Run a shell command in the workspace (python, git, etc.).",
+    _fn("run_shell", "Run a shell command in the workspace, for example a Python script. It has no network by default.",
         {"command": {"type": "string"}}, ["command"]),
     _fn("finish", "Call when the goal is complete. Give the final answer.",
         {"answer": {"type": "string"}}, ["answer"]),
