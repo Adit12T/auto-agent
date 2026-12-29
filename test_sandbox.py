@@ -28,6 +28,40 @@ def test_container_flags(tmp_path):
     assert "--network none" not in " ".join(Shell(tmp_path, network=True).docker_argv("n", "ls"))
 
 
+def test_the_container_user_is_never_root(tmp_path, monkeypatch):
+    def user() -> str:
+        argv = Shell(tmp_path).docker_argv("n", "ls")
+        return argv[argv.index("--user") + 1]
+
+    monkeypatch.setattr(os, "getuid", lambda: 0)
+    monkeypatch.setattr(os, "getgid", lambda: 0)
+    assert user() == "65534:65534"
+    monkeypatch.delattr(os, "getuid")                         # Windows
+    assert user() == "65534:65534"
+
+
+def fake_docker(tmp_path, script: str) -> str:
+    path = tmp_path / "docker"
+    path.write_text(f"#!/bin/sh\necho \"$@\" >> {tmp_path}/calls\n{script}\n")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_prepare_says_what_is_wrong(tmp_path):
+    assert "not installed" in Shell(tmp_path, docker="no-such-docker").prepare()
+    assert "does not run" in Shell(tmp_path, docker=fake_docker(tmp_path, "exit 1")).prepare()
+    assert "cannot download" in Shell(tmp_path, docker=fake_docker(tmp_path, '[ "$1" = info ]')).prepare()
+    assert Shell(tmp_path, "host", docker="no-such-docker").prepare() is None
+
+
+def test_prepare_downloads_the_image_only_if_it_is_missing(tmp_path):
+    sh = Shell(tmp_path, docker=fake_docker(tmp_path, f'[ "$1" != image ] || [ -e {tmp_path}/have ]'))
+    assert sh.prepare() is None and "pull --quiet python:3.12-slim" in (tmp_path / "calls").read_text()
+    (tmp_path / "calls").write_text("")
+    (tmp_path / "have").touch()
+    assert sh.prepare() is None and "pull" not in (tmp_path / "calls").read_text()
+
+
 def test_docker_is_the_default_and_there_is_no_silent_fallback(tmp_path):
     assert Toolbox(tmp_path).shell.mode == "docker"
     result = Shell(tmp_path, docker="no-such-docker").run("touch ran")

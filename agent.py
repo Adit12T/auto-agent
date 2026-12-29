@@ -162,10 +162,15 @@ def main() -> None:
     if not goal:
         sys.exit("No goal given.")
 
+    shell = Shell(Path(a.workspace).resolve(), a.shell, a.shell_image, a.shell_network)
+    problem = shell.prepare()
+    if problem:
+        print(f"[warn] {problem}. The agent runs without shell commands.")
+        shell.mode = "off"
+
     agent = Agent(
         OllamaClient(a.model, a.host, num_ctx=a.num_ctx),
-        Toolbox(Path(a.workspace), confirm_shell=not a.auto,
-                shell=Shell(Path(a.workspace).resolve(), a.shell, a.shell_image, a.shell_network),
+        Toolbox(Path(a.workspace), confirm_shell=not a.auto, shell=shell,
                 rag_url=a.rag_url or None, rag_token=os.getenv("RAG_AUTH_TOKEN")),
         max_steps=a.max_steps, verbose=not a.quiet,
     )

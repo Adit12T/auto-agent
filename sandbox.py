@@ -45,12 +45,32 @@ class Shell:
         logs = self.workspace / ".runs"
         if logs.is_dir():  # a command must not change the log that shows what it did
             argv += ["--mount", f"type=bind,src={logs},dst=/workspace/.runs,readonly"]
-        if hasattr(os, "getuid"):  # files in the workspace belong to you, and the command is not root
-            uid = os.getuid() or 65534
-            argv += ["--user", f"{uid}:{os.getgid() or 65534}"]
+        # Never root. On Linux and macOS it is your own user, so files in the workspace belong to you.
+        # Windows has no user ids; there Docker Desktop lets any container user write to the mounted folder.
+        uid, gid = (os.getuid(), os.getgid()) if hasattr(os, "getuid") else (0, 0)
+        argv += ["--user", f"{uid or 65534}:{gid or 65534}"]
         if not self.network:
             argv += ["--network", "none"]
         return [*argv, self.image, "sh", "-c", command]
+
+    def prepare(self) -> str | None:
+        """Call once at the start. Downloads the image if it is missing, because the time limit of a command is too
+        short for that. Returns what is wrong, or None."""
+        if self.mode != "docker":
+            return None
+        if not shutil.which(self.docker):
+            return "Docker is not installed. Get it from https://docs.docker.com/get-started/get-docker/"
+        try:
+            if subprocess.run([self.docker, "info"], capture_output=True, timeout=30, check=False).returncode != 0:
+                return "Docker is installed but does not run. Start Docker Desktop (or the Docker service)"
+            known = subprocess.run([self.docker, "image", "inspect", self.image], capture_output=True, timeout=30, check=False)
+            if known.returncode != 0:
+                print(f"Downloading the container image {self.image} (first run only) ...", flush=True)
+                if subprocess.run([self.docker, "pull", "--quiet", self.image], timeout=900, check=False).returncode != 0:
+                    return f"cannot download the image {self.image}"
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return f"Docker does not answer ({type(e).__name__})"
+        return None
 
     def run(self, command: str) -> str:
         if self.mode == "off":
